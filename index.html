@@ -453,7 +453,11 @@ async function newKunde(d){const vn=(d.nkVorname||'').trim(),nn=(d.nkNachname||'
   const id=uid();return (await put('kunden',{id,vorname:vn,nachname:nn,name:[vn,nn].filter(Boolean).join(' '),tel,email:'',ort:'',notiz:'',erstellt:today()}))?id:null}
 
 const canPick=()=>!!(navigator.contacts&&navigator.contacts.select);
-async function pick(multiple){try{const r=await navigator.contacts.select(['name','tel','email'],{multiple});return (r||[]).map(c=>({name:(c.name||[])[0]||'',tel:(c.tel||[])[0]||'',email:(c.email||[])[0]||'',ort:''})).filter(c=>c.name.trim())}catch(e){toast('Kontaktauswahl nicht möglich');return []}}
+async function pick(multiple){let props=['name','tel','email'];try{if(navigator.contacts.getProperties){const av=await navigator.contacts.getProperties();props=props.filter(p=>av.includes(p));if(!props.length)props=['name','tel']}}catch(e){}
+  let r;try{r=await navigator.contacts.select(props,{multiple})}catch(e){toast('Kontaktauswahl nicht möglich: '+(e&&e.message||e));return []}
+  if(!r||!r.length)return [];
+  const l=r.map(c=>{const nm=((c.name||[]).find(x=>x&&String(x).trim())||'').trim(),tel=((c.tel||[]).find(x=>x&&String(x).trim())||'').replace(/\s+/g,' ').trim(),em=((c.email||[]).find(Boolean)||'').trim();return {name:nm||tel,tel,email:em,ort:'',ohneName:!nm}}).filter(c=>c.name);
+  if(!l.length)toast('Der gewählte Kontakt hat weder Namen noch Telefonnummer');else if(l.some(c=>c.ohneName))toast('Kontakt ohne Namen: bitte Namen ergänzen');return l}
 async function addMany(list){let n=0,dup=0;const seen=new Set(S.kunden.map(k=>fullName(k).toLowerCase())),tels=new Set(S.kunden.map(k=>telKey(k.tel)).filter(Boolean));
   for(const c of list){const name=c.name.trim();if(!name)continue;if(seen.has(name.toLowerCase())||(c.tel&&tels.has(telKey(c.tel)))){dup++;continue}seen.add(name.toLowerCase());if(c.tel&&telKey(c.tel))tels.add(telKey(c.tel));
     const nm=c.vorname?{vorname:c.vorname,nachname:c.nachname||''}:splitName(name);if(await put('kunden',{id:uid(),...nm,name:[nm.vorname,nm.nachname].filter(Boolean).join(' ')||name,tel:c.tel||'',email:c.email||'',ort:c.ort||'',notiz:'',erstellt:today()}))n++}
@@ -790,9 +794,9 @@ const A={
   close:closeSheet,
   login:()=>FB&&FB.login().catch(e=>toast('Anmeldung fehlgeschlagen ('+(e?.code||'Fehler')+')')),
   logout:()=>ask('Abmelden?','Abmelden',()=>FB&&FB.logout()),
-  pickMany:async()=>{const l=await pick(true);if(l.length)addMany(l)},
-  pickNew:async b=>{const [c]=await pick(false);if(!c)return;const f=b.closest('form'),nm=splitName(c.name);f.elements.nkVorname.value=nm.vorname;f.elements.nkNachname.value=nm.nachname;f.elements.nkTel.value=c.tel;telHit(f.elements.nkTel)},
-  pickC:async b=>{const [c]=await pick(false);if(!c)return;const f=b.closest('form'),nm=splitName(c.name);f.elements.vorname.value=nm.vorname;f.elements.nachname.value=nm.nachname;if(c.tel){f.elements.tel.value=c.tel;telHit(f.elements.tel)}if(c.email)f.elements.email.value=c.email},
+  pickMany:async()=>{const l=await pick(true);if(l.length)await addMany(l)},
+  pickNew:async b=>{const [c]=await pick(false);if(!c)return;const f=b.closest('form'),nm=c.ohneName?{vorname:'',nachname:''}:splitName(c.name);f.elements.nkVorname.value=nm.vorname;f.elements.nkNachname.value=nm.nachname;f.elements.nkTel.value=c.tel;telHit(f.elements.nkTel)},
+  pickC:async b=>{const [c]=await pick(false);if(!c)return;const f=b.closest('form'),nm=c.ohneName?{vorname:'',nachname:''}:splitName(c.name);f.elements.vorname.value=nm.vorname;f.elements.nachname.value=nm.nachname;if(c.tel){f.elements.tel.value=c.tel;telHit(f.elements.tel)}if(c.email)f.elements.email.value=c.email},
   useK:b=>{const f=b.closest('form');f.elements.kundeId.value=b.dataset.id;f.querySelector('.newk').hidden=true;const i=f.querySelector('#kInfo');if(i)i.innerHTML=kInfo(b.dataset.id)},
   fDur:b=>{const f=b.closest('form');f.elements.bis.value=hmS(hm(f.elements.zeit.value)+Math.round(+b.dataset.v*60));recalc(f)},
   fCalc:b=>{const f=b.closest('form');delete f.dataset.manual;recalc(f);toast('Betrag neu berechnet')},
